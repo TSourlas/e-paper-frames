@@ -174,3 +174,6 @@ Built by [Thanasis Sourlas](https://sourlas.com).
 [golang.org/x/image](https://pkg.go.dev/golang.org/x/image) and [modernc SQLite](https://pkg.go.dev/modernc.org/sqlite)
 do the rest. Fonts: Noto Sans for the frames' text and Inter / Inter Tight for the control panel, both under the
 SIL Open Font License (`server/fonts/OFL.txt`, `server/static/fonts/OFL.txt`).
+
+Released under the [MIT License](LICENSE): code, firmware and the printed parts. The fonts keep their own
+license.
