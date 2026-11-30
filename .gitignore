@@ -1,0 +1,26 @@
+# local Python environment (used by the firmware's photo and bitmap tools)
+.venv/
+__pycache__/
+*.pyc
+
+# firmware build output
+firmware/.pio/
+firmware/build/
+firmware/managed_components/
+firmware/sdkconfig.old
+# for CLion, made by: pio run -e frame -t compiledb
+firmware/compile_commands.json
+.idea/
+
+# secrets: Wi-Fi passwords and keys stay local
+secrets.h
+secrets.ini
+.env
+server/deploy/site.env
+
+.DS_Store
+
+# pictures for the frame stay local (personal photos)
+firmware/data/
+firmware/previews/
+photos/

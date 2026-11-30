@@ -1,0 +1,70 @@
+{{define "email"}}<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>{{.Title}}</title>
+</head>
+<body style="margin:0;padding:0;background:#eef0f2;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#eef0f2;">{{.Preheader}}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#eef0f2;">
+<tr><td align="center" style="padding:32px 16px 40px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:522px;">
+
+<tr><td style="padding:0 0 22px;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td style="font:600 15px/1.2 'Inter Tight','Helvetica Neue',Helvetica,Arial,sans-serif;color:#15181c;">{{.Brand}}</td>
+    <td align="right" style="font:400 13px/1.2 Inter,'Helvetica Neue',Helvetica,Arial,sans-serif;color:#5b626b;">{{.When}}</td>
+  </tr></table>
+</td></tr>
+
+{{if .Picture}}
+<tr><td style="padding:0;">
+  <!-- the frame: Cocoa Brown face, 7.2 mm borders and a 21.3 mm chin, scaled -->
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#6f5034;border-radius:3px;">
+    <tr><td style="padding:21px 21px 62px 21px;">
+      <img src="cid:picture" width="480" alt="{{.PictureAlt}}" style="display:block;width:100%;max-width:480px;height:auto;border:0;outline:1px solid #4e3824;">
+    </td></tr>
+  </table>
+</td></tr>
+{{end}}
+
+{{if .FrameName}}
+<tr><td style="padding:14px 0 0;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td style="font:600 16px/1.3 'Inter Tight','Helvetica Neue',Helvetica,Arial,sans-serif;color:#15181c;">{{.FrameName}}</td>
+    {{if .HasBattery}}
+    <td align="right" style="white-space:nowrap;">
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="right"><tr>
+        <td style="padding:0 8px 0 0;vertical-align:middle;">
+          <table role="presentation" width="40" cellpadding="0" cellspacing="0" border="0" style="width:40px;background:#cfd4da;border-radius:2px;"><tr>
+            <td width="{{.MeterPx}}" height="8" style="width:{{.MeterPx}}px;height:8px;line-height:8px;font-size:0;background:{{if .Low}}#a8322a{{else}}#2f6b45{{end}};border-radius:2px;">&nbsp;</td>
+            <td height="8" style="height:8px;line-height:8px;font-size:0;">&nbsp;</td>
+          </tr></table>
+        </td>
+        <td style="vertical-align:middle;font:500 14px/1 Inter,'Helvetica Neue',Helvetica,Arial,sans-serif;color:{{if .Low}}#a8322a{{else}}#5b626b{{end}};">{{.Pct}}%</td>
+      </tr></table>
+    </td>
+    {{end}}
+  </tr></table>
+  {{with .Shows}}<div style="font:400 14px/1.4 Inter,'Helvetica Neue',Helvetica,Arial,sans-serif;color:#5b626b;padding:2px 0 0;">{{.}}</div>{{end}}
+</td></tr>
+{{end}}
+
+<tr><td style="padding:28px 0 0;">
+  <h1 style="margin:0 0 12px;font:600 22px/1.25 'Inter Tight','Helvetica Neue',Helvetica,Arial,sans-serif;color:#15181c;">{{.Title}}</h1>
+  {{range .Paras}}<p style="margin:0 0 10px;font:400 15px/1.55 Inter,'Helvetica Neue',Helvetica,Arial,sans-serif;color:#15181c;">{{.}}</p>
+  {{end}}
+</td></tr>
+
+<tr><td style="padding:26px 0 0;">
+  <div style="border-top:1px solid #cfd4da;padding:14px 0 0;font:400 12px/1.5 Inter,'Helvetica Neue',Helvetica,Arial,sans-serif;color:#5b626b;">{{.Footer}}</div>
+</td></tr>
+
+</table>
+</td></tr>
+</table>
+</body>
+</html>{{end}}

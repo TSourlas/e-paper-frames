@@ -1,0 +1,266 @@
+{{define "overview"}}{{template "head" .}}
+{{range .Pending}}<div class="join"><p><b>{{if eq .Status "rejected"}}Rejected:{{else}}A new frame wants to join:{{end}} {{.Name}}</b> <span class="muted small">device {{.Hw}} · {{.Ago}}</span></p>
+<div class="inline">{{if ne .Status "rejected"}}<form method="post" action="/frames/{{.ID}}/accept" class="inline"><button class="go">Accept</button>
+<select name="as" style="width:auto"><option value="">as a new frame</option>{{range $.Active}}<option value="{{.ID}}">replacing {{.Name}}</option>{{end}}</select></form>
+<form method="post" action="/frames/{{.ID}}/reject"><button>Reject</button></form>{{end}}
+<form method="post" action="/frames/{{.ID}}/delete"><button class="danger">Remove</button></form></div></div>{{end}}
+
+{{if .Today}}<section class="today">
+  <div class="now">{{.Today}}</div>
+  <div class="then">{{if .Override}}shown instead of the rotation{{else}}today’s picture{{end}}{{with .Next}} · {{.}} from {{$.NextAt}}{{end}}</div>
+</section>{{end}}
+
+<div class="wall">
+{{range .Cards}}<a class="fr" href="/frames/{{.ID}}/settings">
+  <div class="bezel"><div class="glass">{{if .Shown}}<img src="/render/{{.Shown}}.png" alt="">{{end}}</div></div>
+  <div class="cap">
+    <div class="line"><span class="name">{{.Name}}</span>
+      <span class="stats">{{if .HasBattery}}<span {{if and (lt .Pct 20) (not .Charging)}}class="low"{{end}} title="battery">{{battery .Pct .Charging}}{{.Pct}}%</span>{{end}}{{if .RSSI}}<span title="Wi-Fi {{.RSSI}} dBm, {{.Signal}}">{{signal .RSSI}}</span>{{end}}</span></div>
+    <div class="sub">{{.Status}}</div>
+    {{range .Problems}}<div class="bad">{{.}}</div>{{end}}
+  </div>
+</a>{{else}}<p class="muted">No frames yet. A new frame appears here after its Wi-Fi setup.</p>{{end}}
+</div>
+{{template "foot"}}{{end}}
+
+{{define "pictures"}}{{template "head" .}}
+{{with .Instead}}<div class="msg instead">{{range .}}<div class="line">
+  <p>Showing <b>{{.Name}}</b> on {{.Where}} until {{$.ChangeAt}}{{with $.TodayName}}, instead of today's picture, <b>{{.}}</b>{{end}}.</p>
+  <form method="post" action="/pictures/stop"><input type="hidden" name="id" value="{{.ID}}"><button title="Stop showing it; those frames go back to today's picture">Stop showing it</button></form>
+</div>{{end}}</div>{{end}}
+<div class="addbar">
+  <form method="post" action="/pictures/time" class="when-form" id="whenform">
+    <span>One picture a day, changing at</span>
+    <input type="text" name="at" id="at" value="{{.ChangeAt}}" required inputmode="numeric" maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="hh:mm" title="24-hour time, for example 08:55" aria-label="Daily change time (24-hour)">
+    <button class="go" id="atsave" hidden>Save</button>
+    <span class="muted dropnote">Drop photos anywhere here to add them.</span>
+  </form>
+  <script>(function(){const a=document.getElementById('at'),b=document.getElementById('atsave'),v=a.value;a.addEventListener('input',()=>{b.hidden=a.value===v||!a.value;});})();</script>
+  <form method="post" action="/items/image" enctype="multipart/form-data" id="addform">
+    <input type="hidden" name="slideshow" value="on"><input type="hidden" name="back" value="/pictures">
+    <label class="pick">Add pictures<input type="file" name="file" id="pickfile" accept="image/*" multiple></label>
+  </form>
+</div>
+<div class="drop" id="drop" hidden><div>Drop to add to the rotation</div></div>
+<div class="uploading" id="up" hidden><div>Uploading <span id="upn"></span>…<progress id="upp" max="100" value="0"></progress></div></div>
+<div class="shelf">
+{{range .List}}<div class="pic">
+  <a href="/items/{{.Item}}" class="fr"><div class="bezel"><div class="glass"><img src="/items/{{.Item}}/preview.png" loading="lazy" alt=""></div></div></a>
+  <div class="cap">
+    <div class="line"><span class="name">{{.Name}}</span><span class="when{{if .Today}} now{{end}}">{{.When}}</span></div>
+    <div class="acts">
+      <form method="post" action="/pictures/{{.Item}}/move"><input type="hidden" name="dir" value="up"><button {{if .First}}disabled{{end}} title="a day earlier">↑</button></form>
+      <form method="post" action="/pictures/{{.Item}}/move"><input type="hidden" name="dir" value="down"><button {{if .Last}}disabled{{end}} title="a day later">↓</button></form>
+      {{if or (not .Today) $.Instead}}<details class="shownow"><summary>Show now</summary>
+        <form method="post" action="/pictures/{{.Item}}/show" class="menu">
+          <button name="to" value="">On all frames</button>{{range $.Targets}}<button name="to" value="{{.ID}}">On {{.Name}}</button>{{end}}
+        </form></details>{{end}}
+      <form method="post" action="/pictures/{{.Item}}/remove" onsubmit="return confirm('Remove {{.Name}} from the rotation?')"><button class="danger">Remove</button></form>
+    </div>
+  </div>
+</div>{{else}}<p class="muted">No pictures yet.</p>{{end}}
+</div>
+<script>
+(function(){
+  // one "Show now" menu open at a time; a click elsewhere closes it
+  const menus=[...document.querySelectorAll('details.shownow')];
+  menus.forEach(d=>d.addEventListener('toggle',()=>{ if(d.open) menus.forEach(o=>{ if(o!==d) o.open=false; }); }));
+  document.addEventListener('click',e=>{ menus.forEach(d=>{ if(d.open&&!d.contains(e.target)) d.open=false; }); });
+})();
+(function(){
+  // drop photos anywhere on the page
+  const drop=document.getElementById('drop'), up=document.getElementById('up'), upp=document.getElementById('upp'), upn=document.getElementById('upn');
+  let depth=0;
+  const hasFiles=e=>[...(e.dataTransfer?.types||[])].includes('Files');
+  addEventListener('dragenter',e=>{if(!hasFiles(e))return; e.preventDefault(); depth++; drop.hidden=false;});
+  addEventListener('dragleave',e=>{if(!hasFiles(e))return; if(--depth<=0){depth=0; drop.hidden=true;}});
+  addEventListener('dragover',e=>{if(hasFiles(e)) e.preventDefault();});
+  addEventListener('drop',e=>{
+    if(!hasFiles(e)) return;
+    e.preventDefault(); depth=0; drop.hidden=true;
+    upload([...e.dataTransfer.files]);
+  });
+  document.getElementById('pickfile').addEventListener('change',e=>upload([...e.target.files]));
+
+  // Big phone photos (48 MP) are more than the Pi can open, so the browser shrinks anything over
+  // 4096 px on its long side first: still 5x the panel, plenty to crop from. The copy is upright
+  // and carries no EXIF (so no location). Photos the browser cannot read (HEIC in Chrome) go as they are.
+  const MAX=4096;
+  async function shrink(f){
+    if(f.size<3e6 || !/^image\/(jpeg|png|webp)$/.test(f.type)) return f;
+    const url=URL.createObjectURL(f);
+    try{
+      const img=new Image(); img.src=url; await img.decode();
+      const w=img.naturalWidth, h=img.naturalHeight, k=Math.min(1, MAX/Math.max(w,h));
+      if(k===1 && w*h<=16e6) return f;
+      const c=document.createElement('canvas'); c.width=Math.round(w*k); c.height=Math.round(h*k);
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      const b=await new Promise(r=>c.toBlob(r,'image/jpeg',0.92));
+      return b ? new File([b], f.name.replace(/\.\w+$/,'')+'.jpg', {type:'image/jpeg'}) : f;
+    }catch(err){ return f; } finally { URL.revokeObjectURL(url); }
+  }
+  async function upload(all){
+    const files=all.filter(f=>f.type.startsWith('image/')||/\.(heic|heif|jpe?g|png|webp)$/i.test(f.name));
+    if(!files.length) return;
+    upn.textContent=files.length===1?files[0].name:files.length+' photos'; upp.removeAttribute('value'); up.hidden=false;
+    const ready=[]; for(const f of files) ready.push(await shrink(f));
+    const fd=new FormData(); ready.forEach(f=>fd.append('file',f)); fd.append('slideshow','on'); fd.append('back','/pictures');
+    const x=new XMLHttpRequest(); upp.value=0;
+    x.upload.onprogress=ev=>{if(ev.lengthComputable) upp.value=ev.loaded/ev.total*100;};
+    x.onload=()=>{location.href=x.responseURL||'/pictures';};
+    x.onerror=()=>{up.hidden=true; upn.textContent=''; document.querySelector('.addbar').insertAdjacentHTML('afterend','<div class="msg bad">Upload failed: check the connection and try again.</div>');};
+    x.open('POST','/items/image'); x.send(fd);
+  }
+})();
+</script>
+{{template "foot"}}{{end}}
+
+{{define "more"}}{{template "head" .}}
+<ul class="more">
+<li><a href="/library">Library</a><span>messages, web pages, every picture</span></li>
+{{range .Frames}}<li><a href="/frames/{{.ID}}/settings">{{.Name}}</a><span>name, owner email, check-in times</span></li>{{end}}
+<li><a href="/frames">Frame details</a><span>battery graph, Wi-Fi, firmware, errors</span></li>
+<li><a href="/channel">Schedule rules and quiet hours</a><span></span></li>
+<li><a href="/notifications">Notifications</a><span>emails, test email</span></li>
+<li><a href="/history">History</a><span></span></li>
+<li><a href="/firmware">Firmware</a><span></span></li>
+</ul>
+{{template "foot"}}{{end}}
+
+{{define "crop"}}{{template "head" .}}
+<p class="small" style="margin:0"><a href="/pictures">← Pictures</a></p>
+<h1>{{.Item.Name}}</h1>
+<div class="editor">
+  <div class="modes">
+    <div class="seg" aria-label="Quick sizes">
+      <button type="button" data-preset="whole">Whole photo</button><button type="button" data-preset="fill">Fill the frame</button>
+    </div>
+    <div class="seg bgs" aria-label="Around the photo">
+      <button type="button" data-bg="paper">Paper</button><button type="button" data-bg="black">Black</button><button type="button" data-bg="blur">Blurred</button>
+    </div>
+  </div>
+  <div class="bezel"><div class="glass vp" id="vp" tabindex="0" aria-label="Drag the photo into place">
+    <div id="bgb" class="bgblur" style="background-image:url('/items/{{.Item.ID}}/photo.jpg')"></div>
+    <img id="ph" src="/items/{{.Item.ID}}/photo.jpg" alt="" draggable="false">
+    <img id="pv" class="panelview" alt="" hidden>
+  </div></div>
+  <div class="tools">
+    <span class="zoom"><span class="muted">−</span><input type="range" id="zoom" min="-1500" max="1610" step="1" value="0" list="ticks" aria-label="Size"><datalist id="ticks"><option value="0"></option></datalist><span class="muted">+</span></span>
+    <label class="toggle"><input type="checkbox" id="panel"> Panel view</label>
+    <span class="grow"></span>
+    <button type="button" id="reset">Reset</button>
+    <button type="button" class="go" id="save" disabled>Save</button>
+  </div>
+  <p class="hint muted small" id="hint"></p>
+</div>
+<details><summary>More settings</summary>
+<form method="post" action="/items/{{.Item.ID}}/update">
+<label>Name</label><input type="text" name="name" value="{{.Item.Name}}" maxlength="80">
+<div class="inline" style="margin-top:10px">
+<label>Colour <input type="number" name="saturation" step="0.05" min="0" max="3" value="{{.Img.Saturation}}"></label>
+<label>Contrast <input type="number" name="contrast" step="0.05" min="0.5" max="2" value="{{.Img.Contrast}}"></label>
+<label>Brightness <input type="number" name="brightness" step="0.02" min="-0.3" max="0.3" value="{{.Img.Brightness}}"></label>
+<label>Dither <select name="dither" style="width:auto"><option value="floyd-steinberg" {{if eq .Img.Dither "floyd-steinberg"}}selected{{end}}>Floyd–Steinberg</option><option value="atkinson" {{if eq .Img.Dither "atkinson"}}selected{{end}}>Atkinson</option></select></label></div>
+<p><button class="go">Save settings</button></p></form>
+<form method="post" action="/items/{{.Item.ID}}/delete" onsubmit="return confirm('Delete this picture for good?')"><button class="danger">Delete the picture</button></form>
+</details>
+<script>
+(function(){
+  // One rule, the same as the server's Compose (imaging.go), on the 800x480 panel:
+  //   zoom 1 = the photo just covers the frame; whole = the smallest zoom that shows all of it
+  //   (inside an 18 px border on paper); offset = (frame - photo) * focus, so focus crops when
+  //   the photo is bigger and slides it around inside the frame when it is smaller.
+  const PW=800, PH=480, MARGIN=18, ZMAX=5;
+  const $=id=>document.getElementById(id);
+  const vp=$('vp'), ph=$('ph'), pv=$('pv'), bgb=$('bgb'), zoomEl=$('zoom'), save=$('save'), panel=$('panel'), hint=$('hint');
+  const saved={fx:{{.Img.FocusX}}, fy:{{.Img.FocusY}}, z:{{.Img.Zoom}}, fit:'{{.Img.Fit}}', bg:'{{.Img.Background}}'};
+  let st={...saved}, W=0,H=0,iw=0,ih=0;
+  const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+  const nw=()=>ph.naturalWidth, nh=()=>ph.naturalHeight;
+  function zmin(){ const m=st.bg==='paper'?MARGIN:0; return Math.min((PW-2*m)/nw(),(PH-2*m)/nh())/Math.max(PW/nw(),PH/nh()); }
+  const zeff=()=>st.fit==='fit'?zmin():clamp(st.z,zmin(),ZMAX);
+  function layout(){
+    if(!nw()) return;
+    W=vp.clientWidth; H=vp.clientHeight;
+    const z=zeff(), s=Math.max(W/nw(),H/nh())*z;
+    iw=nw()*s; ih=nh()*s;
+    ph.style.width=iw+'px'; ph.style.height=ih+'px';
+    ph.style.transform=`translate(${(W-iw)*st.fx}px,${(H-ih)*st.fy}px)`;
+    const gap=iw<W-0.5||ih<H-0.5; // the background shows
+    vp.style.background=gap?(st.bg==='black'?'#151515':'#fff'):'';
+    bgb.hidden=!(gap&&st.bg==='blur');
+    document.querySelector('.bgs').hidden=!gap;
+    document.querySelectorAll('[data-bg]').forEach(b=>b.setAttribute('aria-checked',b.dataset.bg===st.bg));
+    const preset=st.fit==='fit'?'whole':Math.abs(z-1)<0.01?'fill':'';
+    document.querySelectorAll('[data-preset]').forEach(b=>b.setAttribute('aria-checked',b.dataset.preset===preset));
+    zoomEl.min=Math.round(Math.log(zmin())*1000); zoomEl.value=Math.round(Math.log(z)*1000);
+    hint.textContent=preset==='whole'?'The whole photo. Make it bigger with the slider, or drag it to one side.'
+      :gap?'Smaller than the frame: drag it anywhere, the space around it is '+({paper:'paper',black:'black',blur:'the photo, blurred'})[st.bg]+'.'
+      :'Drag to move · scroll or pinch to resize · arrow keys nudge';
+    const dirty=Math.abs(st.fx-saved.fx)>0.001||Math.abs(st.fy-saved.fy)>0.001||st.fit!==saved.fit||st.bg!==saved.bg||(st.fit!=='fit'&&Math.abs(st.z-saved.z)>0.005);
+    save.disabled=!dirty;
+  }
+  function move(dx,dy){
+    if(Math.abs(iw-W)>0.5) st.fx=clamp(st.fx-dx/(iw-W),0,1);
+    if(Math.abs(ih-H)>0.5) st.fy=clamp(st.fy-dy/(ih-H),0,1);
+    layout(); panelSoon();
+  }
+  function zoomTo(z){
+    const lo=zmin();
+    if(z<=lo*1.015){ st.fit='fit'; st.z=lo; }            // snaps to the whole photo
+    else { st.fit='fill'; st.z=Math.abs(z-1)<0.025?1:clamp(z,lo,ZMAX); } // and to just filling
+    layout(); panelSoon();
+  }
+  document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{
+    if(b.dataset.preset==='whole'){ st.fit='fit'; st.z=zmin(); } else { st.fit='fill'; st.z=1; }
+    st.fx=st.fy=.5; layout(); panelSoon();
+  });
+  document.querySelectorAll('[data-bg]').forEach(b=>b.onclick=()=>{st.bg=b.dataset.bg; layout(); panelSoon();});
+  ph.complete?layout():ph.addEventListener('load',layout);
+  addEventListener('resize',layout);
+  // drag with mouse or finger; pinch with two fingers
+  const pts=new Map(); let pinch=0;
+  vp.addEventListener('pointerdown',e=>{vp.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});vp.classList.add('grab');});
+  vp.addEventListener('pointermove',e=>{
+    if(!pts.has(e.pointerId)) return;
+    const p=pts.get(e.pointerId);
+    if(pts.size===1){ move(e.clientX-p.x,e.clientY-p.y); }
+    else if(pts.size===2){
+      pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+      const [a,b]=[...pts.values()], d=Math.hypot(a.x-b.x,a.y-b.y);
+      if(pinch) zoomTo(zeff()*d/pinch); pinch=d; return;
+    }
+    pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  });
+  const up=e=>{pts.delete(e.pointerId); pinch=0; if(!pts.size) vp.classList.remove('grab');};
+  vp.addEventListener('pointerup',up); vp.addEventListener('pointercancel',up);
+  vp.addEventListener('wheel',e=>{e.preventDefault(); zoomTo(zeff()*Math.exp(-e.deltaY*0.0015));},{passive:false});
+  vp.addEventListener('keydown',e=>{
+    const k={ArrowLeft:[8,0],ArrowRight:[-8,0],ArrowUp:[0,8],ArrowDown:[0,-8]}[e.key];
+    if(k){e.preventDefault(); move(k[0],k[1]);}
+  });
+  zoomEl.addEventListener('input',()=>zoomTo(Math.exp(zoomEl.value/1000)));
+  $('reset').onclick=()=>{st={...saved}; layout(); panelSoon();};
+  const body=()=>new URLSearchParams({focus_x:st.fx,focus_y:st.fy,zoom:st.fit==='fit'?1:st.z,fit:st.fit,background:st.bg});
+  // panel view: what the e-ink will draw, dithered to its six inks
+  let timer=0, seq=0;
+  async function showPanel(){
+    if(!panel.checked){pv.hidden=true; return;}
+    const my=++seq; hint.textContent='Rendering the panel view…';
+    const r=await fetch('/items/{{.Item.ID}}/try',{method:'POST',body:body()});
+    if(my!==seq) return;
+    if(r.ok){ pv.src=URL.createObjectURL(await r.blob()); pv.hidden=false; hint.textContent='Panel view: exactly what the frame will draw'; }
+  }
+  function panelSoon(){ if(!panel.checked) return; pv.hidden=true; clearTimeout(timer); timer=setTimeout(showPanel,500); }
+  panel.onchange=showPanel;
+  save.onclick=async()=>{
+    save.disabled=true; save.textContent='Saving…';
+    const r=await fetch('/items/{{.Item.ID}}/crop',{method:'POST',body:body()});
+    const j=await r.json().catch(()=>({}));
+    save.textContent='Save';
+    if(j.ok){ Object.assign(saved,st); hint.textContent='Saved. Frames showing this picture redraw at their next check-in.'; save.disabled=true; }
+    else { hint.textContent='Could not save: '+(j.error||r.status); save.disabled=false; }
+  };
+})();
+</script>
+{{template "foot"}}{{end}}

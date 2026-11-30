@@ -1,0 +1,35 @@
+[Unit]
+Description=E-ink frames HTML renderer (headless Chromium, one page at a time)
+After=network-online.target
+
+[Service]
+User=frames
+Group=frames
+EnvironmentFile=/etc/frames/frames.env
+Environment=HOME=/tmp
+ExecStart=/opt/frames/bin/frames render-worker
+Restart=on-failure
+RestartSec=5
+# Chromium lives inside these limits; going over kills the render, not the Pi
+MemoryHigh=550M
+MemoryMax=700M
+CPUQuota=150%
+CPUWeight=10
+IOWeight=10
+Nice=15
+# sandbox (Chromium runs with --no-sandbox; this unit is its sandbox)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+UMask=0077
+
+# Pi OS boots with cgroup_disable=memory: the Memory* lines only work if that is ever
+# turned on. Until then this makes the kernel's OOM killer take us before anything else.
+OOMScoreAdjust=800
+
+[Install]
+WantedBy=multi-user.target

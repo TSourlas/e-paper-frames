@@ -1,0 +1,242 @@
+{{define "head"}}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Frames · {{.Page}}</title><link rel="stylesheet" href="/static/fonts.css"><link rel="stylesheet" href="/static/app.css"></head><body>
+<nav><b>Frames</b>
+<a href="/" {{if eq .Page "Overview"}}class="on"{{end}}>Overview</a>
+<a href="/pictures" {{if eq .Page "Pictures"}}class="on"{{end}}>Pictures</a>
+<a href="/more" {{if or (eq .Page "More") (eq .Page "Frames") (eq .Page "Library") (eq .Page "Channel") (eq .Page "History") (eq .Page "Firmware") (eq .Page "Notifications")}}class="on"{{end}}>More</a>
+<form method="post" action="/logout"><button>Log out</button></form></nav><main>
+{{with .Flash}}<div class="msg">{{.}}</div>{{end}}{{with .Err}}<div class="msg bad">{{.}}</div>{{end}}
+{{end}}
+
+{{define "nextline"}}{{if .NextName}}<p class="next">Next picture: <b>{{.NextName}}</b> in <b><span data-at="{{.NextUnix}}">{{.NextIn}}</span></b> (at {{.NextAt}}){{if .NextQuiet}}, held back until quiet hours end{{end}}.
+<span class="muted small">Frames draw it within about a minute; each redraw takes 30 s.</span></p>
+<script>(function(){const e=document.querySelector('[data-at]');if(!e)return;const at=+e.dataset.at;
+function f(){const s=Math.round(at-Date.now()/1000);if(s<=0){e.textContent='now';setTimeout(()=>location.reload(),20000);return}
+const m=Math.round(s/60);e.textContent=s<60?'under a minute':m<60?m+' min':Math.floor(m/60)+' h '+(m%60)+' min'}f();setInterval(f,15000)})();</script>
+{{else if eq .Channel.Mode "pin"}}<p class="next">Pinned: this picture stays until you change it. Back to the slideshow: <a href="/channel">Slideshow &amp; schedule → Unpin</a>.</p>{{end}}{{end}}
+
+{{define "framecard"}}
+  <p><span class="dot {{if .Online}}on{{else}}off{{end}}"></span><b>{{.Name}}</b> <span class="muted">({{.ID}}{{with .Email}} · {{.}}{{end}})</span><br>
+  <span class="small">{{.State}}{{if .SeenAgo}} · seen {{.SeenAgo}}{{end}}{{if .Missed}} · <b style="color:var(--bad)">missed check-in</b>{{end}}{{if .DisplayMissing}} · <b style="color:var(--bad)">display not connected</b>{{end}}</span></p>
+  <p class="small">Showing: {{if .ShownName}}{{.ShownName}}{{else if .Shown}}{{.Shown}}{{else}}nothing reported yet{{end}}
+  {{if and .Shown (not .InSync)}} · <b>next: {{.IntendedName}}</b>{{end}}</p>
+  {{if .Battery}}<p class="small"><span {{if .BatteryLow}}style="color:var(--bad)"{{end}}>{{if .Charging}}⚡ {{end}}Battery {{.Battery}}</span>{{if .Power}} · on {{.Power}}{{end}}{{with .DaysLeft}} · {{.}}{{end}}</p>{{.Graph}}{{end}}
+  <p class="small muted">{{if .RSSI}}Wi-Fi <span title="{{.RSSI}} dBm">{{.Bars}}</span> {{.Signal}} ({{.RSSI}} dBm{{with .SSID}}, {{.}}{{end}}{{if .Channel}}, ch {{.Channel}}{{end}}) · {{end}}{{if .FW}}fw {{.FW}}{{end}}
+  {{if .Wake}}<br>woke by {{.Wake}}{{if .AwakeMS}}, last wake {{.AwakeMS}} ms awake{{end}}{{if .BootCount}}, wake #{{.BootCount}}{{end}}{{end}}
+  {{with .LastError}}<br><span style="color:var(--bad)">Last error: {{.}}</span>{{end}}</p>
+{{end}}
+
+{{define "framesettings"}}{{template "head" .}}
+<p class="small"><a href="/">Frames</a></p>
+<h1>{{.F.Name}} <span class="muted small">{{.F.ID}}</span></h1>
+<div class="two"><div>
+<form method="post" action="/frames/{{.F.ID}}/settings">
+<label>Name</label><input type="text" name="name" value="{{.F.Name}}" maxlength="40">
+<label>Owner email (gets the low-battery emails)</label><input type="text" name="email" value="{{.Email}}" maxlength="100" placeholder="name@example.com">
+<h2>When it checks in on battery</h2>
+<div class="inline"><label>Day from <input type="text" name="day_from" value="{{.DayFrom}}" style="width:80px"></label>
+<label>to <input type="text" name="day_to" value="{{.DayTo}}" style="width:80px"></label>
+<label>every <input type="number" name="day_every" value="{{.DayEvery}}" min="15" max="720"> min</label></div>
+<div class="inline" style="margin-top:8px"><label>Night: every <input type="number" name="night_every" value="{{.NightEvery}}" min="15" max="720"> min</label></div>
+<p class="small muted">Now: {{.Schedule}}. On USB power the frame checks every 30 s anyway. Names and emails typed on the frame's setup page also land here; whatever is saved last wins.</p>
+<p><button class="go">Save</button></p></form>
+</div><div>{{template "framecard" .Card}}</div></div>
+{{template "foot"}}{{end}}
+
+{{define "notifications"}}{{template "head" .}}
+<h1>Notifications</h1>
+<p class="small">{{if .Enabled}}Email is on: SMTP {{.SMTPHost}}, from {{.From}}{{else}}<b>Email is off</b>: no SMTP settings in /etc/frames/frames.env, so emails are only logged here{{end}}. Admin copies go to {{if .Admin}}{{.Admin}}{{else}}nobody (FRAMES_ADMIN_EMAIL is not set){{end}}.</p>
+<form method="post" action="/notifications/test" class="inline"><input type="text" name="to" value="{{.Admin}}" placeholder="you@example.com" style="width:260px">
+<select name="kind" style="width:auto"><option value="test">Test email</option><option value="welcome">Sample: welcome</option><option value="low-battery">Sample: low battery</option><option value="offline">Sample: offline for a day</option><option value="charged">Sample: charged, unplug it</option></select>
+<select name="frame" style="width:auto">{{range .Frames}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
+<button>Send</button></form>
+<h2>Sent and logged</h2>
+<table><tr><th>When</th><th>To</th><th>Subject</th><th>Status</th></tr>
+{{range .Rows}}<tr><td class="small">{{.When}}</td><td class="small">{{.To}}{{with .CC}}<br>cc {{.}}{{end}}</td>
+<td><details><summary>{{.Subject}}</summary><pre class="small" style="white-space:pre-wrap">{{.Body}}</pre></details></td>
+<td class="small">{{.Status}}{{with .Error}}<br><span style="color:var(--bad)">{{.}}</span>{{end}}</td></tr>
+{{else}}<tr><td colspan="4" class="muted">Nothing yet.</td></tr>{{end}}</table>
+{{template "foot"}}{{end}}
+
+{{define "foot"}}</main></body></html>{{end}}
+
+{{define "login"}}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Frames</title><link rel="stylesheet" href="/static/fonts.css"><link rel="stylesheet" href="/static/app.css"></head><body><main style="max-width:360px">
+<h1>Frames</h1>{{with .Err}}<div class="msg bad">{{.}}</div>{{end}}
+<form method="post" action="/login"><label for="pw">Password</label><input type="password" id="pw" name="password" autofocus>
+<p><button class="go">Log in</button></p></form></main></body></html>{{end}}
+
+{{define "dashboard"}}{{template "head" .}}
+<h1>Frames</h1>
+{{range .Pending}}<div class="msg"><b>{{if eq .Status "rejected"}}Rejected:{{else}}New frame wants to join:{{end}} {{.Name}}</b>
+<span class="muted small">(id {{.ID}}, device {{.Hw}}, asked {{.Ago}})</span>
+<div class="inline" style="margin-top:8px">
+{{if ne .Status "rejected"}}<form method="post" action="/frames/{{.ID}}/accept" class="inline"><button class="go">Accept</button>
+<select name="as" style="width:auto"><option value="">as a new frame</option>{{range $.Active}}<option value="{{.ID}}">replacing {{.Name}}</option>{{end}}</select></form>
+<form method="post" action="/frames/{{.ID}}/reject"><button>Reject</button></form>{{end}}
+<form method="post" action="/frames/{{.ID}}/delete"><button class="danger">Remove</button></form></div></div>{{end}}
+<p class="muted small">Channel <b>{{.Channel.Name}}</b>: {{.NowSource}}{{with .NowName}} · <b>{{.}}</b>{{end}}{{with .NowUntil}} · until {{.}}{{end}}</p>
+{{template "nextline" .}}
+<div class="row">
+{{range .Frames}}<div class="frame">
+  {{if .Shown}}<img src="/render/{{.Shown}}.png" alt="">{{else}}<div class="pv"></div>{{end}}
+  {{template "framecard" .}}
+  <p class="small"><a href="/frames/{{.ID}}/settings">Settings</a> · <details style="display:inline;border:0;padding:0;margin:0"><summary class="muted">Remove</summary>
+  <form method="post" action="/frames/{{.ID}}/delete" style="margin-top:6px" onsubmit="return confirm('Remove {{.Name}}? It keeps its picture, and will ask to join again if it is on.')"><button class="danger">Remove {{.Name}}</button></form></details></p>
+</div>{{else}}<p class="muted">No frames yet. A new frame appears here after its Wi-Fi setup.</p>{{end}}
+</div>
+<p class="small muted">The pictures above are what each frame last reported drawing. Updated {{.Now}}; reload for news.</p>
+{{template "foot"}}{{end}}
+
+{{define "library"}}{{template "head" .}}
+<h1>Library</h1>
+<details {{if not .Items}}open{{end}}><summary>New photo</summary>
+<form method="post" action="/items/image" enctype="multipart/form-data">
+<label>Photos (JPG, PNG, WebP; several at once is fine)</label><input type="file" name="file" accept="image/*" multiple required>
+<div class="inline" style="margin-top:10px"><label><input type="checkbox" name="slideshow" checked> Add to the slideshow</label></div>
+<p><button class="go">Upload</button> <span class="small muted">Crop and colour can be adjusted after upload.</span></p></form></details>
+
+<details><summary>New message</summary>
+<form method="post" action="/items/text" id="txt">
+<label>Title</label><input type="text" name="title" maxlength="120">
+<label>Message</label><textarea name="body" maxlength="1200"></textarea>
+<div class="inline" style="margin-top:10px">
+<label>Size <select name="size"><option value="s">Small</option><option value="m" selected>Medium</option><option value="l">Large</option></select></label>
+<label>Background <select name="background">{{range .Inks}}<option value="{{.}}" {{if eq . "white"}}selected{{end}}>{{.}}</option>{{end}}<option value="photo">photo</option></select></label>
+<label>Photo <select name="photo_id"><option value="0">–</option>{{range .Photos}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+<label>Align <select name="align"><option value="center">centre</option><option value="left">left</option></select></label>
+</div>
+<div class="inline" style="margin-top:10px"><label>From <input type="text" name="from" style="width:160px" placeholder="Vasilis"></label>
+<label><input type="checkbox" name="show_date" checked> Show today's date</label></div>
+<p><button type="button" id="txtpv">Preview</button> <button class="go">Save</button></p>
+<img id="txtimg" class="pv" alt="" style="display:none">
+</form></details>
+
+<details><summary>New web page</summary>
+<form method="post" action="/items/html">
+<label>Name</label><input type="text" name="name" required maxlength="80">
+<label>URL (http or https), or leave empty and paste HTML below</label><input type="url" name="url">
+<label>HTML (rendered at 800×480)</label><textarea name="html" placeholder="&lt;body style=&quot;font:40px sans-serif&quot;&gt;Hello&lt;/body&gt;"></textarea>
+<div class="inline" style="margin-top:10px"><label>Re-render every <input type="number" name="refresh_min" value="0" min="0" max="1440"> minutes (0 = once)</label></div>
+<p><button class="go">Save</button> <span class="small muted">Rendering takes up to 30 s.</span></p></form></details>
+
+<h2>Items</h2>
+<div class="grid">{{range .Items}}<a href="/items/{{.ID}}"><img src="/items/{{.ID}}/preview.png" loading="lazy" alt=""><span>{{.Name}} <span class="muted">· {{.Kind}}</span></span></a>{{else}}<p class="muted">Nothing yet.</p>{{end}}</div>
+<script>
+document.getElementById('txtpv').onclick=async()=>{
+  const f=document.getElementById('txt'),img=document.getElementById('txtimg');
+  const r=await fetch('/compose/text',{method:'POST',body:new URLSearchParams(new FormData(f))});
+  if(!r.ok){alert(await r.text());return}
+  img.src=URL.createObjectURL(await r.blob());img.style.display='block';
+};
+</script>
+{{template "foot"}}{{end}}
+
+{{define "item"}}{{template "head" .}}
+<p class="small"><a href="/library">Library</a></p>
+<h1>{{.Item.Name}} <span class="muted small">{{.Item.Kind}}</span></h1>
+<div class="two"><div>
+<img class="pv" src="/items/{{.Item.ID}}/preview.png?v={{.Version}}" alt="" {{if eq .Item.Kind "html"}}onerror="this.alt='Still rendering, reload in a few seconds';"{{end}}>
+<p class="small muted">Exactly what the frames will draw: the six inks, dithered.</p>
+{{with .RenderErr}}<div class="msg bad">Last render failed: {{.}}</div>{{end}}
+</div><div>
+<h2 style="margin-top:0">Show it</h2>
+<form method="post" action="/items/{{.Item.ID}}/pin"><button class="go">Show now, until changed</button></form>
+<form method="post" action="/items/{{.Item.ID}}/override" class="inline" style="margin-top:8px">
+<button>Show for</button><input type="number" name="minutes" value="60" min="1" max="10080"> <span class="small muted">minutes, then back</span></form>
+<form method="post" action="/items/{{.Item.ID}}/slideshow" class="inline" style="margin-top:8px">
+<button>Add to slideshow</button><input type="number" name="minutes" value="20" min="1" max="1440"> <span class="small muted">min</span></form>
+<p class="small muted">Frames check every 30 s and redraw at most every 3 minutes; a redraw takes about 30 s.</p>
+</div></div>
+
+<h2>Settings</h2>
+<form method="post" action="/items/{{.Item.ID}}/update">
+<label>Name</label><input type="text" name="name" value="{{.Item.Name}}" maxlength="80">
+{{if eq .Item.Kind "image"}}
+<div class="inline" style="margin-top:10px">
+<label>Fit <select name="fit"><option value="fill" {{if eq .Img.Fit "fill"}}selected{{end}}>fill (crop)</option><option value="fit" {{if eq .Img.Fit "fit"}}selected{{end}}>whole photo, blurred sides</option></select></label>
+<label>Dither <select name="dither"><option value="floyd-steinberg" {{if eq .Img.Dither "floyd-steinberg"}}selected{{end}}>Floyd–Steinberg</option><option value="atkinson" {{if eq .Img.Dither "atkinson"}}selected{{end}}>Atkinson</option></select></label></div>
+<label>Crop position, left ↔ right ({{printf "%.0f" (mul100 .Img.FocusX)}}%)</label><input type="range" name="focus_x" min="0" max="100" value="{{printf "%.0f" (mul100 .Img.FocusX)}}">
+<label>Crop position, top ↔ bottom ({{printf "%.0f" (mul100 .Img.FocusY)}}%)</label><input type="range" name="focus_y" min="0" max="100" value="{{printf "%.0f" (mul100 .Img.FocusY)}}">
+<div class="inline" style="margin-top:10px">
+<label>Colour <input type="number" name="saturation" step="0.05" min="0" max="3" value="{{.Img.Saturation}}"></label>
+<label>Contrast <input type="number" name="contrast" step="0.05" min="0.5" max="2" value="{{.Img.Contrast}}"></label>
+<label>Brightness <input type="number" name="brightness" step="0.02" min="-0.3" max="0.3" value="{{.Img.Brightness}}"></label></div>
+{{else if eq .Item.Kind "text"}}
+<label>Title</label><input type="text" name="title" value="{{.Txt.Title}}" maxlength="120">
+<label>Message</label><textarea name="body" maxlength="1200">{{.Txt.Body}}</textarea>
+<div class="inline" style="margin-top:10px">
+<label>Size <select name="size">{{range $k, $v := .Sizes}}<option value="{{$k}}" {{if eq $k $.Txt.Size}}selected{{end}}>{{$v}}</option>{{end}}</select></label>
+<label>Background <select name="background">{{range .Inks}}<option value="{{.}}" {{if eq . $.Txt.Background}}selected{{end}}>{{.}}</option>{{end}}<option value="photo" {{if eq .Txt.Background "photo"}}selected{{end}}>photo</option></select></label>
+<label>Photo <select name="photo_id"><option value="0">–</option>{{range .Photos}}<option value="{{.ID}}" {{if eq .ID $.Txt.PhotoID}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label>Align <select name="align"><option value="center">centre</option><option value="left" {{if eq .Txt.Align "left"}}selected{{end}}>left</option></select></label></div>
+<div class="inline" style="margin-top:10px"><label>From <input type="text" name="from" value="{{.Txt.From}}" style="width:160px"></label>
+<label><input type="checkbox" name="show_date" {{if .Txt.ShowDate}}checked{{end}}> Show the date ({{.Txt.Date}})</label></div>
+{{else if eq .Item.Kind "html"}}
+<label>URL</label><input type="url" name="url" value="{{.HTML.URL}}">
+<label>HTML</label><textarea name="html">{{.HTML.HTML}}</textarea>
+<div class="inline" style="margin-top:10px"><label>Re-render every <input type="number" name="refresh_min" value="{{.HTML.RefreshMin}}" min="0" max="1440"> minutes (0 = once)</label></div>
+{{end}}
+<p><button class="go">Save and re-render</button></p></form>
+<form method="post" action="/items/{{.Item.ID}}/delete" onsubmit="return confirm('Delete this item? It also leaves the slideshow.')"><button class="danger">Delete</button></form>
+{{template "foot"}}{{end}}
+
+{{define "channel"}}{{template "head" .}}
+<h1>Slideshow &amp; schedule</h1>
+<p>Now: <b>{{.NowSource}}</b>{{with .NowName}} · {{.}}{{end}}{{with .NowUntil}} · until {{.}}{{end}}</p>
+{{template "nextline" .}}
+{{if .Override}}<form method="post" action="/channel/override/cancel"><button>End the override now</button></form>{{end}}
+{{if eq .Channel.Mode "pin"}}<form method="post" action="/channel/mode"><input type="hidden" name="mode" value="slideshow"><button>Unpin: back to the slideshow</button></form>{{end}}
+
+<h2>Slideshow</h2>
+<form method="post" action="/channel/slides" id="slides">
+<table><tr><th>Item</th><th>Minutes</th><th></th></tr>
+{{range $i, $s := .Slides}}<tr><td><input type="hidden" name="item" value="{{$s.Item}}">{{$s.Name}}</td>
+<td><input type="number" name="minutes" value="{{$s.Minutes}}" min="1" max="1440" style="width:80px"></td>
+<td class="inline"><button type="button" onclick="mv(this,-1)">↑</button><button type="button" onclick="mv(this,1)">↓</button><button type="button" onclick="this.closest('tr').remove()">Remove</button></td></tr>
+{{else}}<tr><td colspan="3" class="muted">Empty. Add items from their page in the library.</td></tr>{{end}}</table>
+<p><button class="go">Save slideshow</button> <span class="small muted">Saving restarts it from the first item. All frames show the same item at the same time.</span></p></form>
+<script>function mv(b,d){const r=b.closest('tr'),s=d<0?r.previousElementSibling:r.nextElementSibling;if(!s||!s.querySelector('input[name=item]'))return;d<0?s.before(r):s.after(r)}</script>
+
+<h2>Schedule</h2>
+<p class="small muted">A rule shows its item during a time window on the chosen days, above the slideshow and pin. Overrides beat everything.</p>
+<table><tr><th>Item</th><th>Days</th><th>From</th><th>To</th><th></th></tr>
+{{range .Schedules}}<tr><td>{{.Name}}</td><td>{{.Days}}</td><td>{{.Start}}</td><td>{{.End}}</td>
+<td><form method="post" action="/channel/schedule/{{.ID}}/delete"><button>Delete</button></form></td></tr>{{else}}<tr><td colspan="5" class="muted">No rules.</td></tr>{{end}}</table>
+<form method="post" action="/channel/schedule" class="inline" style="margin-top:10px">
+<select name="item" style="width:auto">{{range .AllItems}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
+{{range $i, $d := .DayNames}}<label><input type="checkbox" name="day" value="{{$i}}" checked>{{$d}}</label>{{end}}
+<input type="text" name="start" value="07:00" style="width:80px"> – <input type="text" name="end" value="09:00" style="width:80px">
+<button>Add rule</button></form>
+
+<h2>Quiet hours</h2>
+<form method="post" action="/channel/quiet" class="inline">
+<label><input type="checkbox" name="on" {{if ge .Channel.QuietStart 0}}checked{{end}}> No redraws from</label>
+<input type="text" name="start" value="{{.QuietStart}}" style="width:80px"> to <input type="text" name="end" value="{{.QuietEnd}}" style="width:80px">
+<button>Save</button></form>
+{{template "foot"}}{{end}}
+
+{{define "history"}}{{template "head" .}}
+<h1>History</h1><p class="small muted">Pictures the frames reported drawing, newest first.</p>
+<table><tr><th>When</th><th>Frame</th><th>Item</th><th></th></tr>
+{{range .Rows}}<tr><td>{{.When}}</td><td>{{.Frame}}</td><td>{{if .Item}}<a href="/items/{{.Item}}">{{.ItemName}}</a>{{else}}{{.Hash}}{{end}}</td>
+<td><a href="/render/{{.Hash}}.png">picture</a></td></tr>{{else}}<tr><td colspan="4" class="muted">Nothing yet.</td></tr>{{end}}</table>
+{{template "foot"}}{{end}}
+
+{{define "firmware"}}{{template "head" .}}
+<h1>Firmware</h1>
+<form method="post" action="/firmware" enctype="multipart/form-data">
+<div class="inline"><label>Version <input type="text" name="version" required pattern="[0-9A-Za-z._-]{1,32}" style="width:140px"></label>
+<label>Note <input type="text" name="note" style="width:260px"></label></div>
+<label>firmware.bin</label><input type="file" name="file" accept=".bin" required>
+<p><button class="go">Upload</button></p></form>
+<h2>Frames</h2>
+<table><tr><th>Frame</th><th>Running</th><th>Target</th><th></th></tr>
+{{range .Frames}}<tr><td>{{.Name}}</td><td>{{.Running}}</td>
+<td><form method="post" action="/frames/{{.ID}}/fw" class="inline"><select name="version" style="width:auto"><option value="">leave alone</option>
+{{$t := .Target}}{{range $.Firmwares}}<option value="{{.Version}}" {{if eq .Version $t}}selected{{end}}>{{.Version}}</option>{{end}}</select><button>Set</button></form></td><td></td></tr>{{end}}</table>
+<h2>Uploaded</h2>
+<table><tr><th>Version</th><th>Size</th><th>SHA-256</th><th>Note</th></tr>
+{{range .Firmwares}}<tr><td>{{.Version}}</td><td>{{kb .Size}}</td><td><code>{{slice .SHA256 0 12}}…</code></td><td>{{.Note}}</td></tr>{{else}}<tr><td colspan="4" class="muted">None.</td></tr>{{end}}</table>
+{{template "foot"}}{{end}}

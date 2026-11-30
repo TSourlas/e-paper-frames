@@ -1,0 +1,9 @@
+# 16 MB flash: two 3 MB app slots (room for updates over Wi-Fi later) and
+# about 9.9 MB of LittleFS for pictures, 192000 bytes each, so about 50 of them.
+# Name,   Type, SubType,  Offset,   Size
+nvs,      data, nvs,      0x9000,   0x5000
+otadata,  data, ota,      0xe000,   0x2000
+app0,     app,  ota_0,    0x10000,  0x300000
+app1,     app,  ota_1,    0x310000, 0x300000
+spiffs,   data, spiffs,   0x610000, 0x9E0000
+coredump, data, coredump, 0xFF0000, 0x10000

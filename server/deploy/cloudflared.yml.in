@@ -1,0 +1,11 @@
+# Template: deploy.sh fills in @TUNNEL_ID@ and @PUBLIC_HOST@ from site.env.
+# Only /v1/ goes to the frame API; everything else on the hostname is a 404.
+tunnel: @TUNNEL_ID@
+credentials-file: /etc/frames/tunnel.json
+no-autoupdate: true
+metrics: 127.0.0.1:20241
+ingress:
+  - hostname: @PUBLIC_HOST@
+    path: ^/v1/
+    service: http://127.0.0.1:8470
+  - service: http_status:404
