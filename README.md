@@ -168,7 +168,7 @@ the Pi, created there on the first install. The first two have an `.example` nex
 
 ## Credits
 
-Built by [Thanasis Sourlas](https://sourlas.com).
+Built by [Thanasis Sourlas](https://sourlas.com) using [Claude Code](https://claude.com/claude-code) as a coding assistant.
 
 [Seeed_GFX2](https://github.com/Seeed-Studio/Seeed_GFX2) drives the panel; [ArduinoJson](https://arduinojson.org),
 [golang.org/x/image](https://pkg.go.dev/golang.org/x/image) and [modernc SQLite](https://pkg.go.dev/modernc.org/sqlite)
