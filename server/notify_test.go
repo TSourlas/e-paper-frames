@@ -257,7 +257,7 @@ func TestChargedMail(t *testing.T) {
 	db.SetAlert("parents", Alert{WelcomedAt: 1})
 	charged := func() int {
 		n := 0
-		ns, _ := db.Notifications(20)
+		ns, _ := db.Notifications(50)
 		for _, x := range ns {
 			if x.Kind == "charged" {
 				n++
@@ -265,29 +265,29 @@ func TestChargedMail(t *testing.T) {
 		}
 		return n
 	}
-	plug := func(mv int) { // an always-on report; history keeps one every 15 minutes
+	plug := func(mv int) { // an always-on report; history keeps one every 5 minutes
 		checkin(t, s, tok, `{"power":"usb","battery_mv":`+itoaT(mv)+`,"battery_pct":95,"charging":true}`)
 		s.checkCharged(s.now())
-		clock.add(15 * time.Minute)
+		clock.add(5 * time.Minute)
 	}
-	for _, mv := range []int{4030, 4090, 4140, 4182, 4190, 4194} { // still climbing
+	for _, mv := range []int{4030, 4070, 4110, 4140, 4160, 4174, 4186, 4196} { // still climbing
 		plug(mv)
 	}
 	if charged() != 0 {
 		t.Fatal("still rising: no email yet")
 	}
-	for _, mv := range []int{4196, 4195, 4197, 4196, 4196} { // steady at the top for an hour
+	for _, mv := range []int{4204, 4206, 4205, 4206, 4206} { // steady at the top for 20 minutes
 		plug(mv)
 	}
 	if charged() != 1 {
-		t.Fatalf("steady for an hour: %d emails, want 1", charged())
+		t.Fatalf("steady for 20 minutes: %d emails, want 1", charged())
 	}
 	ns, _ := db.Notifications(1)
 	if ns[0].To != "owner@example.com" || !strings.Contains(ns[0].Subject, "γέμισε") {
 		t.Errorf("email: %+v", ns[0])
 	}
-	plug(4196)
-	plug(4195)
+	plug(4206)
+	plug(4205)
 	if charged() != 1 {
 		t.Fatal("one email per charge")
 	}

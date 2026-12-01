@@ -26,6 +26,8 @@ struct Rtc {
     int64_t nextCheckAt;     // what the server said last time
     int32_t fakeMv;          // test builds only: pretend the battery reads this (0 = real)
     bool lastUsb;            // power mode at the end of the previous run
+    bool fullOnCharger;      // went to sleep full on a charger: keep sleeping there (0.6.6)
+    int32_t fullMv;          // the reading it was full at
 };
 
 Rtc& rtc();
@@ -36,7 +38,10 @@ int wakeButton();            // GPIO that woke us (2, 3 or 5), or -1
 bool usbHost();              // a computer is attached to the USB port
 bool onUsb(int restMv);
 bool notCharging(int mv);    // on "USB" but the voltage stopped rising below 4.15 V: a battery
-void setRestMv(int mv);      // the reading the next wake compares against (after a charge)      // see the top of this file; restMv measured before Wi-Fi
+void setRestMv(int mv);
+bool fullOnCharger(int mv);  // on a charger, at the top and steady for 30 min: full
+void markFull(int mv);       // going to sleep full on the charger
+void rememberUsbForRestart(bool usb);  // an update restarts the board and wipes the sleep state      // the reading the next wake compares against (after a charge)      // see the top of this file; restMv measured before Wi-Fi
 
 // Always-on mode: call about once a minute; true once the USB cable seems to be unplugged
 // (the voltage drops under load and stays below 4.15 V).

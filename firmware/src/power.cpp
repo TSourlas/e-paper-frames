@@ -6,6 +6,7 @@
 #include <driver/rtc_io.h>
 #include <driver/usb_serial_jtag.h>
 #include <esp_sleep.h>
+#include <Preferences.h>
 
 #include "netlog.h"
 
@@ -58,16 +59,27 @@ int wakeButton() { return g_button; }
 
 bool usbHost() { return usb_serial_jtag_is_connected(); }
 
+static bool takeUsbForRestart();
+
 bool onUsb(int restMv) {
 #ifdef FORCE_BATTERY
     // test build: run battery mode on the Mac's USB, so the serial log can be read at each wake
     if (restMv > 0) g_rtc.restMv = restMv;
     return false;
 #endif
-    bool usb = usbHost() || restMv >= USB_MV || (restMv > 0 && g_rtc.restMv > 0 && restMv - g_rtc.restMv >= RISE_MV);
+    bool rose = restMv > 0 && g_rtc.restMv > 0 && restMv - g_rtc.restMv >= RISE_MV;
+    bool usb = usbHost() || restMv >= USB_MV || rose;
+    // full and asleep on a charger: a reading at the top is the full battery, not a reason to
+    // stay awake. Cleared once it has clearly drained, or when a real charge starts again.
+    if (g_rtc.fullOnCharger) {
+        if (rose || restMv < USB_MV - 60) g_rtc.fullOnCharger = false;
+        else if (!usbHost() && restMv > 0 && restMv <= g_rtc.fullMv + 15) usb = false;
+    }
     // a restart (update, reboot command, crash) does not plug or unplug anything: keep the mode
-    // it had. Only wakes from sleep and power-ons decide afresh.
-    if (!usb && g_rtc.lastUsb && strcmp(g_reason, "reset") == 0) usb = true;
+    // it had. Only wakes from sleep and power-ons decide afresh. An update's restart wipes the
+    // sleep state, so the mode is also kept in flash for that one restart (0.6.6).
+    bool keptUsb = takeUsbForRestart();
+    if (!usb && strcmp(g_reason, "reset") == 0 && (g_rtc.lastUsb || keptUsb)) usb = true;
     if (restMv > 0) g_rtc.restMv = restMv;
     g_rtc.lastUsb = usb;
     return usb;
@@ -89,6 +101,48 @@ bool notCharging(int mv) {
         return false;
     }
     return millis() - baseAt > 20UL * 60 * 1000;
+}
+
+// fullOnCharger: at or above 4.15 V on a charger (not a computer) and within 10 mV for 30
+// minutes. The charger then only tops up now and then; staying awake with Wi-Fi every 30 s
+// would just take that charge back out (seen on 26 Nov). So the frame sleeps, and the server's
+// "charged" email (20 minutes at the top) has gone out by then (0.6.6).
+bool fullOnCharger(int mv) {
+    static int base = 0;
+    static uint32_t baseAt = 0;
+    if (usbHost() || mv < USB_MV) {
+        base = 0;
+        return false;
+    }
+    if (!base || mv > base + 10 || mv < base - 10) {
+        base = mv;
+        baseAt = millis();
+        return false;
+    }
+    return millis() - baseAt > 30UL * 60 * 1000;
+}
+
+void markFull(int mv) {
+    g_rtc.fullOnCharger = true;
+    g_rtc.fullMv = mv;
+    if (mv > 0) g_rtc.restMv = mv;
+}
+
+void rememberUsbForRestart(bool usb) {
+    Preferences p;
+    p.begin("pwr", false);
+    p.putBool("usb", usb);
+    p.end();
+}
+
+// read once at every boot and cleared, so it only ever applies to the restart right after it
+static bool takeUsbForRestart() {
+    Preferences p;
+    p.begin("pwr", false);
+    bool usb = p.getBool("usb", false);
+    if (p.isKey("usb")) p.remove("usb");
+    p.end();
+    return usb;
 }
 
 void setRestMv(int mv) {

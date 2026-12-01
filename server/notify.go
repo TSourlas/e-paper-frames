@@ -290,7 +290,8 @@ func (s *Server) offlineText(f *Frame, st Status) (subject, body string) {
 // checkCharged: a frame on a charger whose battery has sat at full voltage for an hour gets
 // one "charged, you can unplug it" email per charge. The board cannot read the charger's
 // "done" signal (its lines are not wired to the ESP32), so full is judged from the voltage:
-// at or above 4.15 V and steady (within 12 mV) across an hour of readings. Unplugging resets it.
+// at or above 4.15 V and steady (within 12 mV) for 20 minutes. Unplugging resets it. Since 0.6.6
+// a frame goes to sleep after 30 minutes at the top, so the email has to come first.
 func (s *Server) checkCharged(now time.Time) {
 	frames, err := s.db.Frames()
 	if err != nil {
@@ -325,7 +326,7 @@ func (s *Server) checkCharged(now time.Time) {
 }
 
 const (
-	chargedSteady = time.Hour
+	chargedSteady = 20 * time.Minute
 	chargedMV     = 4150
 	chargedSpread = 12
 )
@@ -335,10 +336,10 @@ func (s *Server) samplesSince(frame string, t time.Time) []Sample {
 	return ss
 }
 
-// chargedFull: every reading of the last hour on USB, at least 4 of them spanning 45 minutes,
-// all at or above 4.15 V and within 12 mV of each other.
+// chargedFull: every reading of the last 20 minutes on USB, at least 3 of them spanning 15
+// minutes, all at or above 4.15 V and within 12 mV of each other.
 func chargedFull(ss []Sample) bool {
-	if len(ss) < 4 || ss[len(ss)-1].At-ss[0].At < 45*60 {
+	if len(ss) < 3 || ss[len(ss)-1].At-ss[0].At < 15*60 {
 		return false
 	}
 	lo, hi := ss[0].MV, ss[0].MV

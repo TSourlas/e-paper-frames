@@ -342,9 +342,11 @@ void loop() {
         // stayed always-on until a restart.
         bool setUpOnBattery = !g_usb && g_mv > 0 && !power::usbHost() && screens::shown() == screens::Shown::Picture;
         bool stale = g_usb && power::notCharging(g_mv);
-        if ((power::unplugged(g_mv) || stale || setUpOnBattery) && serverlink::provisioned()) {
+        bool full = g_usb && power::fullOnCharger(g_mv);
+        if ((power::unplugged(g_mv) || stale || full || setUpOnBattery) && serverlink::provisioned()) {
             LOG("%s (battery %d mV): switching to battery mode",
-                setUpOnBattery ? "set up on battery" : stale ? "not charging after all" : "USB unplugged", g_mv);
+                setUpOnBattery ? "set up on battery" : stale ? "not charging after all" : full ? "full on the charger" : "USB unplugged", g_mv);
+            if (full) power::markFull(g_mv);
             // the next wake compares with this reading, not with the one from before the charge:
             // otherwise a full battery looks like a charger plugged in (0.6.5)
             power::setRestMv(g_mv);

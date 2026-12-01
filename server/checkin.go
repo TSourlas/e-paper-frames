@@ -35,7 +35,7 @@ type checkinResp struct {
 	Etag        string   `json:"etag"`
 }
 
-const historyEvery = 15 * time.Minute // always-on frames: one history row per 15 minutes
+const historyEvery = 5 * time.Minute // always-on frames (on a charger): one history row per 5 minutes
 
 func (s *Server) handleCheckin(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")

@@ -400,6 +400,7 @@ static void updateFirmware(const String& version, const String& url, const Strin
         return;
     }
     LOG("firmware %s verified and installed; restarting into it", version.c_str());
+    power::rememberUsbForRestart(power::rtc().lastUsb);  // the restart wipes the sleep state (0.6.6)
     delay(300);
     ESP.restart();
 }
