@@ -81,87 +81,148 @@ func (s *Server) pageOverview(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "overview", p)
 }
 
+// Pictures: what the frames show now, "Send now" for a one-off picture or message (not kept in
+// the rotation), and the rotation itself in the order it will run, from today on.
 func (s *Server) pagePictures(w http.ResponseWriter, r *http.Request) {
 	ch, _ := s.db.Channel("main")
+	now := s.now()
+	minute := s.db.RotationMinute("main")
 	days := s.upcoming(ch)
-	type pc struct {
-		RotationDay
-		When        string
-		First, Last bool
+	type queued struct {
+		Item       int64
+		Name, When string
 	}
-	var list []pc
-	for i, d := range days {
-		when := "today"
-		switch {
-		case d.Today:
-		case i == 1:
-			when = "tomorrow"
-		default:
-			when = d.Day.Format("Mon 2 Jan")
-		}
-		list = append(list, pc{d, when, false, false})
+	var queue []queued
+	var labels []string // the day of each place in the queue, for relabelling after a drag
+	for _, d := range days[min(1, len(days)):] {
+		queue = append(queue, queued{d.Item, d.Name, dayLabel(now, d.Day)})
+		labels = append(labels, dayLabel(now, d.Day))
 	}
-	// position in the stored order, for the up/down buttons
-	slides, _ := s.db.Slides("main")
-	pos := map[int64]int{}
-	for i, x := range slides {
-		pos[x.Item] = i
+	p := page{"Page": "Pictures", "Queue": queue, "Labels": labels, "ChangeAt": hhmm(minute),
+		"Until": changeLabel(now, minute), "Targets": s.targets(), "SendTo": "", "Instead": s.instead(ch)}
+	if len(days) > 0 {
+		p["Today"] = days[0]
 	}
-	for i := range list {
-		list[i].First = pos[list[i].Item] == 0
-		list[i].Last = pos[list[i].Item] == len(slides)-1
+	s.render(w, r, "pictures", p)
+}
+
+// dayLabel: when a picture in the rotation starts, said the way a person would.
+func dayLabel(now, at time.Time) string {
+	if at.IsZero() {
+		return "today"
 	}
-	// what is shown instead of the rotation, and on which frames
+	same := func(a, b time.Time) bool { return a.Year() == b.Year() && a.YearDay() == b.YearDay() }
+	switch {
+	case same(at, now):
+		return "later today"
+	case same(at, now.AddDate(0, 0, 1)):
+		return "tomorrow"
+	}
+	return at.Format("Mon 2 Jan")
+}
+
+// changeLabel: "tomorrow at 02:55", or "13:55 today" when the change is still to come today.
+func changeLabel(now time.Time, minute int) string {
+	if at := nextRotation(now, minute); at.YearDay() == now.YearDay() {
+		return hhmm(minute) + " today"
+	}
+	return "tomorrow at " + hhmm(minute)
+}
+
+type target struct{ ID, Name string }
+
+// targets: the frames a "show now" can go to.
+func (s *Server) targets() []target {
 	frames, _ := s.db.Frames()
-	type fr struct{ ID, Name string }
-	var targets []fr
-	names := map[string]string{"": "all frames"}
+	var out []target
 	for _, f := range frames {
 		if f.Status == "active" && f.Channel == "main" {
-			targets = append(targets, fr{f.ID, f.Name})
-			names[f.ID] = f.Name
+			out = append(out, target{f.ID, f.Name})
 		}
 	}
-	type shown struct {
-		ID          int64 // the "show now" to stop; 0 = a pinned picture
-		Name, Where string
+	return out
+}
+
+// shown: a picture on some frames instead of the rotation.
+type shown struct {
+	ID          int64 // the "show now" to stop; 0 = a pinned picture
+	Item        int64
+	Name, Where string
+}
+
+func (s *Server) instead(ch Channel) []shown {
+	names := map[string]string{"": "all frames"}
+	for _, t := range s.targets() {
+		names[t.ID] = t.Name
 	}
-	var instead []shown
+	var out []shown
 	overrides, _ := s.db.ActiveOverrides("main", s.now().Unix())
 	for _, o := range overrides {
 		if where, ok := names[o.Frame]; ok {
-			instead = append(instead, shown{o.ID, s.itemName(o.Item), where})
+			out = append(out, shown{o.ID, o.Item, s.itemName(o.Item), where})
 		}
 	}
 	if res, _ := s.resolve(ch, s.now()); res.Source == "pin" {
-		instead = append(instead, shown{0, s.itemName(res.Item), "all frames"})
+		out = append(out, shown{0, res.Item, s.itemName(res.Item), "all frames"})
 	}
-	today := ""
-	if len(list) > 0 {
-		today = list[0].Name
-	}
-	s.render(w, r, "pictures", page{"Page": "Pictures", "List": list, "ChangeAt": hhmm(s.db.RotationMinute("main")),
-		"Instead": instead, "Targets": targets, "TodayName": today})
+	return out
 }
 
-func (s *Server) postPictureMove(w http.ResponseWriter, r *http.Request) {
-	id := idParam(r)
+// POST /pictures/order: ids, comma separated, the whole rotation from today on (as the page
+// lists it). Today's picture stays today's; the rest run in this order. Answers JSON.
+func (s *Server) postPictureOrder(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
 	slides, _ := s.db.Slides("main")
-	for i, x := range slides {
-		if x.Item != id {
-			continue
-		}
-		j := i - 1
-		if r.FormValue("dir") == "down" {
-			j = i + 1
-		}
-		if j >= 0 && j < len(slides) {
-			slides[i], slides[j] = slides[j], slides[i]
-			back(w, r, "/pictures", "", s.saveRotation("main", slides))
+	byItem := map[int64]Slide{}
+	for _, x := range slides {
+		byItem[x.Item] = x
+	}
+	var order []Slide
+	for _, f := range strings.Split(r.FormValue("ids"), ",") {
+		id, err := strconv.ParseInt(strings.TrimSpace(f), 10, 64)
+		x, ok := byItem[id]
+		if err != nil || !ok {
+			w.WriteHeader(http.StatusConflict)
+			fmt.Fprint(w, `{"error":"the rotation changed: reload the page"}`)
 			return
 		}
+		delete(byItem, id)
+		order = append(order, x)
 	}
-	back(w, r, "/pictures", "", nil)
+	if len(byItem) > 0 {
+		w.WriteHeader(http.StatusConflict)
+		fmt.Fprint(w, `{"error":"the rotation changed: reload the page"}`)
+		return
+	}
+	if err := s.saveRotation("main", order); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprintf(w, `{"error":%q}`, err.Error())
+		return
+	}
+	fmt.Fprint(w, `{"ok":true}`)
+}
+
+// POST /pictures/{id}/next: the picture moves to right after today's.
+func (s *Server) postPictureNext(w http.ResponseWriter, r *http.Request) {
+	id := idParam(r)
+	ch, _ := s.db.Channel("main")
+	days := s.upcoming(ch)
+	if len(days) < 2 || days[0].Item == id {
+		back(w, r, "/pictures", "", nil)
+		return
+	}
+	slides, _ := s.db.Slides("main")
+	byItem := map[int64]Slide{}
+	for _, x := range slides {
+		byItem[x.Item] = x
+	}
+	order := []Slide{byItem[days[0].Item], byItem[id]}
+	for _, d := range days[1:] {
+		if d.Item != id {
+			order = append(order, byItem[d.Item])
+		}
+	}
+	back(w, r, "/pictures", s.itemName(id)+" is next, from "+changeLabel(s.now(), s.db.RotationMinute("main"))+".", s.saveRotation("main", order))
 }
 
 func (s *Server) postPictureRemove(w http.ResponseWriter, r *http.Request) {
@@ -180,31 +241,38 @@ func (s *Server) postPictureRemove(w http.ResponseWriter, r *http.Request) {
 // Showing on all frames replaces every earlier "show now"; on one frame, only that frame's.
 func (s *Server) postPictureShow(w http.ResponseWriter, r *http.Request) {
 	id := idParam(r)
-	if _, err := s.db.Item(id); err != nil {
-		back(w, r, "/pictures", "", errors.New("no such picture"))
+	where, err := s.showNow(id, r.FormValue("to"))
+	if err != nil {
+		back(w, r, "/pictures", "", err)
 		return
 	}
+	back(w, r, "/pictures", fmt.Sprintf("Showing %s on %s until %s. Frames on battery pick it up at their next check-in.",
+		s.itemName(id), where, changeLabel(s.now(), s.db.RotationMinute("main"))), nil)
+}
+
+// showNow puts an item on one frame (to = its id) or all of them (to = "") until the next
+// daily change. It answers where, for the message.
+func (s *Server) showNow(id int64, to string) (string, error) {
+	if _, err := s.db.Item(id); err != nil {
+		return "", errors.New("no such picture")
+	}
 	now := s.now()
-	minute := s.db.RotationMinute("main")
-	to, where := r.FormValue("to"), "all frames"
+	where := "all frames"
 	if to != "" {
 		where = ""
-		frames, _ := s.db.Frames()
-		for _, f := range frames {
-			if f.ID == to && f.Status == "active" && f.Channel == "main" {
-				where = f.Name
+		for _, t := range s.targets() {
+			if t.ID == to {
+				where = t.Name
 			}
 		}
 		if where == "" {
-			back(w, r, "/pictures", "", errors.New("no such frame"))
-			return
+			return "", errors.New("no such frame")
 		}
 		s.db.CancelFrameOverrides("main", to)
 	} else {
 		s.db.CancelOverrides("main")
 	}
-	err := s.db.AddOverride("main", to, id, now, nextRotation(now, minute))
-	back(w, r, "/pictures", fmt.Sprintf("Showing %s on %s until %s. Frames on battery pick it up at their next check-in.", s.itemName(id), where, hhmm(minute)), err)
+	return where, s.db.AddOverride("main", to, id, now, nextRotation(now, s.db.RotationMinute("main")))
 }
 
 // POST /pictures/time: the daily change time, "hh:mm".

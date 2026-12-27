@@ -24,63 +24,125 @@
 {{template "foot"}}{{end}}
 
 {{define "pictures"}}{{template "head" .}}
-{{with .Instead}}<div class="msg instead">{{range .}}<div class="line">
-  <p>Showing <b>{{.Name}}</b> on {{.Where}} until {{$.ChangeAt}}{{with $.TodayName}}, instead of today's picture, <b>{{.}}</b>{{end}}.</p>
-  <form method="post" action="/pictures/stop"><input type="hidden" name="id" value="{{.ID}}"><button title="Stop showing it; those frames go back to today's picture">Stop showing it</button></form>
-</div>{{end}}</div>{{end}}
-<div class="addbar">
-  <form method="post" action="/pictures/time" class="when-form" id="whenform">
-    <span>One picture a day, changing at</span>
-    <input type="text" name="at" id="at" value="{{.ChangeAt}}" required inputmode="numeric" maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="hh:mm" title="24-hour time, for example 08:55" aria-label="Daily change time (24-hour)">
-    <button class="go" id="atsave" hidden>Save</button>
-    <span class="muted dropnote">Drop photos anywhere here to add them.</span>
-  </form>
-  <script>(function(){const a=document.getElementById('at'),b=document.getElementById('atsave'),v=a.value;a.addEventListener('input',()=>{b.hidden=a.value===v||!a.value;});})();</script>
-  <form method="post" action="/items/image" enctype="multipart/form-data" id="addform">
-    <input type="hidden" name="slideshow" value="on"><input type="hidden" name="back" value="/pictures">
-    <label class="pick">Add pictures<input type="file" name="file" id="pickfile" accept="image/*" multiple></label>
-  </form>
-</div>
-<div class="drop" id="drop" hidden><div>Drop to add to the rotation</div></div>
-<div class="uploading" id="up" hidden><div>Uploading <span id="upn"></span>…<progress id="upp" max="100" value="0"></progress></div></div>
-<div class="shelf">
-{{range .List}}<div class="pic">
-  <a href="/items/{{.Item}}" class="fr"><div class="bezel"><div class="glass"><img src="/items/{{.Item}}/preview.png" loading="lazy" alt=""></div></div></a>
-  <div class="cap">
-    <div class="line"><span class="name">{{.Name}}</span><span class="when{{if .Today}} now{{end}}">{{.When}}</span></div>
-    <div class="acts">
-      <form method="post" action="/pictures/{{.Item}}/move"><input type="hidden" name="dir" value="up"><button {{if .First}}disabled{{end}} title="a day earlier">↑</button></form>
-      <form method="post" action="/pictures/{{.Item}}/move"><input type="hidden" name="dir" value="down"><button {{if .Last}}disabled{{end}} title="a day later">↓</button></form>
-      {{if or (not .Today) $.Instead}}<details class="shownow"><summary>Show now</summary>
-        <form method="post" action="/pictures/{{.Item}}/show" class="menu">
-          <button name="to" value="">On all frames</button>{{range $.Targets}}<button name="to" value="{{.ID}}">On {{.Name}}</button>{{end}}
-        </form></details>{{end}}
-      <form method="post" action="/pictures/{{.Item}}/remove" onsubmit="return confirm('Remove {{.Name}} from the rotation?')"><button class="danger">Remove</button></form>
+<section class="send" id="send">
+  <div class="sechead"><h2>Send now</h2><span class="muted">Shows until {{.Until}}, then the rotation carries on. It isn't added to the rotation.</span></div>
+  {{range .Instead}}<div class="onnow">
+    <img src="/items/{{.Item}}/preview.png" alt="">
+    <p><b>{{.Name}}</b> on {{.Where}}{{if .ID}} until {{$.Until}}{{else}}, pinned{{end}}</p>
+    <form method="post" action="/pictures/stop"><input type="hidden" name="id" value="{{.ID}}"><button title="Those frames go back to today's picture">Stop</button></form>
+  </div>{{end}}
+  <div class="seg kind" role="tablist"><button type="button" role="tab" aria-selected="true" data-kind="photo">Photo</button><button type="button" role="tab" aria-selected="false" data-kind="words">Words</button></div>
+  <form method="post" action="/send/text" id="words" class="words" hidden>
+    <div class="wordsgrid">
+      <div class="fields">
+        <textarea name="body" id="wbody" maxlength="600" placeholder="Write a few words" required></textarea>
+        <div class="inline"><input type="text" name="from" id="wfrom" maxlength="40" placeholder="From (optional)">
+        <div class="seg size" aria-label="Text size"><button type="button" data-size="s">Small</button><button type="button" data-size="m" aria-checked="true">Medium</button><button type="button" data-size="l">Large</button></div></div>
+        <input type="hidden" name="size" id="wsize" value="m">
+      </div>
+      <div class="bezel mini"><div class="glass"><img id="wpv" alt="" hidden></div></div>
     </div>
+    <div class="sendbar"><label>To <select name="to" class="to">{{template "targetopts" .}}</select></label><button class="go">Send</button></div>
+  </form>
+  <form method="post" action="/send/photo" enctype="multipart/form-data" id="photo" class="photo">
+    <label class="dropbox"><input type="file" name="file" id="sendfile" accept="image/*"><b>Drop a photo here, or choose one</b><span class="muted">You crop it next, then send.</span></label>
+    <input type="hidden" name="to" id="phototo" value="">
+  </form>
+</section>
+
+<section class="rot">
+  <div class="sechead">
+    <h2>Rotation</h2>
+    <form method="post" action="/pictures/time" class="when-form" id="whenform">
+      <span class="muted">one a day, changing at</span>
+      <input type="text" name="at" id="at" value="{{.ChangeAt}}" required inputmode="numeric" maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="hh:mm" title="24-hour time, for example 08:55" aria-label="Daily change time (24-hour)">
+      <button class="go" id="atsave" hidden>Save</button>
+    </form>
+    <span class="grow"></span>
+    <form method="post" action="/items/image" enctype="multipart/form-data" id="addform">
+      <input type="hidden" name="slideshow" value="on"><input type="hidden" name="back" value="/pictures">
+      <label class="pick">Add pictures<input type="file" name="file" id="pickfile" accept="image/*" multiple></label>
+    </form>
   </div>
-</div>{{else}}<p class="muted">No pictures yet.</p>{{end}}
+  {{with .Today}}<div class="todaycard">
+    <a href="/items/{{.Item}}" class="fr"><div class="bezel"><div class="glass"><img src="/items/{{.Item}}/preview.png" alt=""></div></div></a>
+    <div class="what"><span class="label">Today</span><span class="big">{{.Name}}</span><span class="muted">until {{$.Until}}</span></div>
+  </div>{{else}}<p class="muted">No pictures yet. Add some, or drop photos anywhere here.</p>{{end}}
+  {{if .Queue}}<div class="qhead"><h3>Next</h3><span class="muted small" id="qnote">Drag to change the order.</span></div>
+  <ol class="queue" id="queue">
+  {{range .Queue}}<li data-id="{{.Item}}">
+    <button type="button" class="grip" aria-label="Move {{.Name}}: drag, or use the arrow keys" title="Drag to move"><svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="3" r="1.4"/><circle cx="8" cy="3" r="1.4"/><circle cx="2" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="2" cy="13" r="1.4"/><circle cx="8" cy="13" r="1.4"/></g></svg></button>
+    <a href="/items/{{.Item}}" class="thumb"><div class="bezel"><div class="glass"><img src="/items/{{.Item}}/preview.png" loading="lazy" alt=""></div></div></a>
+    <div class="info"><span class="name">{{.Name}}</span><span class="when">{{.When}}</span></div>
+    <details class="rowmenu"><summary aria-label="More for {{.Name}}">•••</summary><div class="menu">
+      <form method="post" action="/pictures/{{.Item}}/next"><button>Show it next</button></form>
+      <form method="post" action="/pictures/{{.Item}}/show"><span class="mlabel">Show now, until {{$.Until}}</span><button name="to" value="">On all frames</button>{{range $.Targets}}<button name="to" value="{{.ID}}">On {{.Name}}</button>{{end}}</form>
+      <a href="/items/{{.Item}}">Crop and colour</a>
+      <form method="post" action="/pictures/{{.Item}}/remove" onsubmit="return confirm('Remove {{.Name}} from the rotation?')"><button class="danger">Remove from the rotation</button></form>
+    </div></details>
+  </li>{{end}}
+  </ol>
+  <p class="muted small qend">Then it starts again from today's picture.</p>{{end}}
+</section>
+
+<div class="drop" id="drop" hidden>
+  <div class="zone" data-mode="send"><b>Send now</b><span>until {{.Until}}, not kept</span></div>
+  <div class="zone" data-mode="add"><b>Add to the rotation</b><span>at the end of the list</span></div>
 </div>
+<div class="uploading" id="up" hidden><div>Uploading <span id="upn"></span>…<progress id="upp" max="100" value="0"></progress></div></div>
 <script>
 (function(){
-  // one "Show now" menu open at a time; a click elsewhere closes it
-  const menus=[...document.querySelectorAll('details.shownow')];
+  const $=id=>document.getElementById(id);
+  // the daily change time: Save shows once it is changed
+  const at=$('at'), atsave=$('atsave'), atv=at.value;
+  at.addEventListener('input',()=>{atsave.hidden=at.value===atv||!at.value;});
+
+  // one menu open at a time; a click elsewhere closes it
+  const menus=[...document.querySelectorAll('details.rowmenu')];
   menus.forEach(d=>d.addEventListener('toggle',()=>{ if(d.open) menus.forEach(o=>{ if(o!==d) o.open=false; }); }));
   document.addEventListener('click',e=>{ menus.forEach(d=>{ if(d.open&&!d.contains(e.target)) d.open=false; }); });
-})();
-(function(){
-  // drop photos anywhere on the page
-  const drop=document.getElementById('drop'), up=document.getElementById('up'), upp=document.getElementById('upp'), upn=document.getElementById('upn');
-  let depth=0;
+
+  // Send now: photo or words
+  const kinds=[...document.querySelectorAll('[data-kind]')];
+  function kind(k){
+    kinds.forEach(b=>b.setAttribute('aria-selected',b.dataset.kind===k));
+    $('photo').hidden=k!=='photo'; $('words').hidden=k!=='words';
+    try{localStorage.setItem('sendKind',k);}catch(e){}
+    if(k==='words') $('wbody').focus();
+  }
+  kinds.forEach(b=>b.onclick=()=>kind(b.dataset.kind));
+  try{ if(location.hash==='#words'||(location.hash!=='#photo'&&localStorage.getItem('sendKind')==='words')) kind('words'); }catch(e){}
+  const sizes=[...document.querySelectorAll('[data-size]')];
+  sizes.forEach(b=>b.onclick=()=>{ sizes.forEach(o=>o.setAttribute('aria-checked',o===b)); $('wsize').value=b.dataset.size; preview(); });
+  // the message as the panel will draw it, a moment after typing stops
+  let pt=0, pseq=0;
+  function preview(){
+    clearTimeout(pt);
+    pt=setTimeout(async()=>{
+      const body=$('wbody').value.trim(), my=++pseq;
+      if(!body){ $('wpv').hidden=true; return; }
+      const r=await fetch('/send/text/preview',{method:'POST',body:new URLSearchParams(new FormData($('words')))}).catch(()=>null);
+      if(my!==pseq||!r||!r.ok) return;
+      $('wpv').src=URL.createObjectURL(await r.blob()); $('wpv').hidden=false;
+    },500);
+  }
+  $('wbody').addEventListener('input',preview); $('wfrom').addEventListener('input',preview);
+  $('sendfile').addEventListener('change',e=>upload([...e.target.files],'send'));
+  $('pickfile').addEventListener('change',e=>upload([...e.target.files],'add'));
+
+  // drop photos anywhere: on "Send now" or "Add to the rotation"
+  const drop=$('drop'); let depth=0;
   const hasFiles=e=>[...(e.dataTransfer?.types||[])].includes('Files');
+  const zone=e=>e.target.closest&&e.target.closest('.zone');
   addEventListener('dragenter',e=>{if(!hasFiles(e))return; e.preventDefault(); depth++; drop.hidden=false;});
   addEventListener('dragleave',e=>{if(!hasFiles(e))return; if(--depth<=0){depth=0; drop.hidden=true;}});
-  addEventListener('dragover',e=>{if(hasFiles(e)) e.preventDefault();});
+  addEventListener('dragover',e=>{ if(!hasFiles(e)) return; e.preventDefault();
+    drop.querySelectorAll('.zone').forEach(z=>z.classList.toggle('on',z===zone(e))); });
   addEventListener('drop',e=>{
     if(!hasFiles(e)) return;
     e.preventDefault(); depth=0; drop.hidden=true;
-    upload([...e.dataTransfer.files]);
+    const z=zone(e); if(z) upload([...e.dataTransfer.files],z.dataset.mode);
   });
-  document.getElementById('pickfile').addEventListener('change',e=>upload([...e.target.files]));
 
   // Big phone photos (48 MP) are more than the Pi can open, so the browser shrinks anything over
   // 4096 px on its long side first: still 5x the panel, plenty to crop from. The copy is upright
@@ -99,21 +161,71 @@
       return b ? new File([b], f.name.replace(/\.\w+$/,'')+'.jpg', {type:'image/jpeg'}) : f;
     }catch(err){ return f; } finally { URL.revokeObjectURL(url); }
   }
-  async function upload(all){
-    const files=all.filter(f=>f.type.startsWith('image/')||/\.(heic|heif|jpe?g|png|webp)$/i.test(f.name));
+  async function upload(all,mode){
+    let files=all.filter(f=>f.type.startsWith('image/')||/\.(heic|heif|jpe?g|png|webp)$/i.test(f.name));
+    if(mode==='send') files=files.slice(0,1);
     if(!files.length) return;
-    upn.textContent=files.length===1?files[0].name:files.length+' photos'; upp.removeAttribute('value'); up.hidden=false;
+    const up=$('up'), upp=$('upp');
+    $('upn').textContent=files.length===1?files[0].name:files.length+' photos'; upp.removeAttribute('value'); up.hidden=false;
     const ready=[]; for(const f of files) ready.push(await shrink(f));
-    const fd=new FormData(); ready.forEach(f=>fd.append('file',f)); fd.append('slideshow','on'); fd.append('back','/pictures');
+    const fd=new FormData(); ready.forEach(f=>fd.append('file',f));
+    if(mode==='send'){ fd.append('to',$('phototo').value); } else { fd.append('slideshow','on'); fd.append('back','/pictures'); }
     const x=new XMLHttpRequest(); upp.value=0;
     x.upload.onprogress=ev=>{if(ev.lengthComputable) upp.value=ev.loaded/ev.total*100;};
     x.onload=()=>{location.href=x.responseURL||'/pictures';};
-    x.onerror=()=>{up.hidden=true; upn.textContent=''; document.querySelector('.addbar').insertAdjacentHTML('afterend','<div class="msg bad">Upload failed: check the connection and try again.</div>');};
-    x.open('POST','/items/image'); x.send(fd);
+    x.onerror=()=>{up.hidden=true; document.querySelector('main').insertAdjacentHTML('afterbegin','<div class="msg bad">Upload failed: check the connection and try again.</div>');};
+    x.open('POST',mode==='send'?'/send/photo':'/items/image'); x.send(fd);
   }
+
+  // the rotation: drag a row by its handle (mouse or finger), or arrow keys on the handle
+  const q=$('queue'); if(!q) return;
+  const labels={{.Labels}}, note=$('qnote');
+  const ids=()=>[...q.children].map(li=>li.dataset.id);
+  let saved=ids().join(',');
+  function relabel(){ [...q.children].forEach((li,i)=>li.querySelector('.when').textContent=labels[i]||''); }
+  async function save(){
+    const now=ids().join(','); if(now===saved) return;
+    relabel(); note.textContent='Saving…';
+    const today={{with .Today}}{{.Item}}{{else}}0{{end}};
+    const r=await fetch('/pictures/order',{method:'POST',body:new URLSearchParams({ids:[today,...ids()].join(',')})}).catch(()=>null);
+    const j=r?await r.json().catch(()=>({})):{};
+    if(j.ok){ saved=now; note.textContent='Saved. Drag to change the order.'; }
+    else { note.textContent=(j.error||'Could not save: check the connection')+'.'; note.classList.add('bad'); }
+  }
+  let drag=null, startY=0, ph=null;
+  q.addEventListener('pointerdown',e=>{
+    const g=e.target.closest('.grip'); if(!g||e.button>0) return;
+    e.preventDefault(); drag=g.closest('li'); g.setPointerCapture(e.pointerId);
+    const r=drag.getBoundingClientRect(); startY=e.clientY-r.top;
+    ph=document.createElement('li'); ph.className='ph'; ph.style.height=r.height+'px';
+    drag.after(ph); drag.classList.add('lifted'); drag.style.width=r.width+'px'; drag.style.top=r.top+'px'; drag.style.left=r.left+'px';
+  });
+  q.addEventListener('pointermove',e=>{
+    if(!drag) return;
+    drag.style.top=(e.clientY-startY)+'px';
+    const rows=[...q.children].filter(li=>li!==drag&&li!==ph);
+    let before=null;
+    for(const li of rows){ const r=li.getBoundingClientRect(); if(e.clientY<r.top+r.height/2){ before=li; break; } }
+    before?q.insertBefore(ph,before):q.appendChild(ph);
+    if(e.clientY<60) scrollBy(0,-12); else if(e.clientY>innerHeight-60) scrollBy(0,12);
+  });
+  const end=()=>{
+    if(!drag) return;
+    ph.replaceWith(drag); drag.classList.remove('lifted'); drag.style.cssText=''; drag.querySelector('.grip').focus({preventScroll:true});
+    drag=null; ph=null; save();
+  };
+  q.addEventListener('pointerup',end); q.addEventListener('pointercancel',end);
+  q.addEventListener('keydown',e=>{
+    const g=e.target.closest('.grip'); if(!g) return;
+    const li=g.closest('li');
+    if(e.key==='ArrowUp'&&li.previousElementSibling){ e.preventDefault(); li.previousElementSibling.before(li); g.focus(); save(); }
+    if(e.key==='ArrowDown'&&li.nextElementSibling){ e.preventDefault(); li.nextElementSibling.after(li); g.focus(); save(); }
+  });
 })();
 </script>
 {{template "foot"}}{{end}}
+
+{{define "targetopts"}}<option value="">All frames</option>{{range .Targets}}<option value="{{.ID}}" {{if eq .ID $.SendTo}}selected{{end}}>{{.Name}}</option>{{end}}{{end}}
 
 {{define "more"}}{{template "head" .}}
 <ul class="more">
@@ -129,7 +241,7 @@
 
 {{define "crop"}}{{template "head" .}}
 <p class="small" style="margin:0"><a href="/pictures">← Pictures</a></p>
-<h1>{{.Item.Name}}</h1>
+<h1>{{if .Send}}Send {{.Item.Name}}{{else}}{{.Item.Name}}{{end}}</h1>
 <div class="editor">
   <div class="modes">
     <div class="seg" aria-label="Quick sizes">
@@ -148,13 +260,18 @@
     <span class="zoom"><span class="muted">−</span><input type="range" id="zoom" min="-1500" max="1610" step="1" value="0" list="ticks" aria-label="Size"><datalist id="ticks"><option value="0"></option></datalist><span class="muted">+</span></span>
     <label class="toggle"><input type="checkbox" id="panel"> Panel view</label>
     <span class="grow"></span>
-    <button type="button" id="reset">Reset</button>
-    <button type="button" class="go" id="save" disabled>Save</button>
+    {{if .Send}}<label class="toggle">To <select id="sendto" class="to">{{template "targetopts" .}}</select></label>
+    <button type="button" id="discard">Discard</button>
+    <button type="button" class="go" id="send">Send until {{.Until}}</button>
+    {{else}}<button type="button" id="reset">Reset</button>
+    <button type="button" class="go" id="save" disabled>Save</button>{{end}}
   </div>
+  {{if .Send}}<form method="post" action="/pictures/{{.Item.ID}}/show" id="showform" hidden><input type="hidden" name="to" id="showto"></form>
+  <form method="post" action="/items/{{.Item.ID}}/delete" id="discardform" hidden><input type="hidden" name="back" value="/pictures"></form>{{end}}
   <p class="hint muted small" id="hint"></p>
 </div>
-<details><summary>More settings</summary>
-<form method="post" action="/items/{{.Item.ID}}/update">
+<details><summary>{{if .Send}}Colour and name{{else}}More settings{{end}}</summary>
+<form method="post" action="/items/{{.Item.ID}}/update" id="settingsform">{{if .Send}}<input type="hidden" name="send" value="1"><input type="hidden" name="to" id="settingsto" value="{{.SendTo}}">{{end}}
 <label>Name</label><input type="text" name="name" value="{{.Item.Name}}" maxlength="80">
 <div class="inline" style="margin-top:10px">
 <label>Colour <input type="number" name="saturation" step="0.05" min="0" max="3" value="{{.Img.Saturation}}"></label>
@@ -162,7 +279,7 @@
 <label>Brightness <input type="number" name="brightness" step="0.02" min="-0.3" max="0.3" value="{{.Img.Brightness}}"></label>
 <label>Dither <select name="dither" style="width:auto"><option value="floyd-steinberg" {{if eq .Img.Dither "floyd-steinberg"}}selected{{end}}>Floyd–Steinberg</option><option value="atkinson" {{if eq .Img.Dither "atkinson"}}selected{{end}}>Atkinson</option></select></label></div>
 <p><button class="go">Save settings</button></p></form>
-<form method="post" action="/items/{{.Item.ID}}/delete" onsubmit="return confirm('Delete this picture for good?')"><button class="danger">Delete the picture</button></form>
+{{if not .Send}}<form method="post" action="/items/{{.Item.ID}}/delete" onsubmit="return confirm('Delete this picture for good?')"><button class="danger">Delete the picture</button></form>{{end}}
 </details>
 <script>
 (function(){
@@ -198,7 +315,7 @@
       :gap?'Smaller than the frame: drag it anywhere, the space around it is '+({paper:'paper',black:'black',blur:'the photo, blurred'})[st.bg]+'.'
       :'Drag to move · scroll or pinch to resize · arrow keys nudge';
     const dirty=Math.abs(st.fx-saved.fx)>0.001||Math.abs(st.fy-saved.fy)>0.001||st.fit!==saved.fit||st.bg!==saved.bg||(st.fit!=='fit'&&Math.abs(st.z-saved.z)>0.005);
-    save.disabled=!dirty;
+    if(save) save.disabled=!dirty;
   }
   function move(dx,dy){
     if(Math.abs(iw-W)>0.5) st.fx=clamp(st.fx-dx/(iw-W),0,1);
@@ -240,7 +357,7 @@
     if(k){e.preventDefault(); move(k[0],k[1]);}
   });
   zoomEl.addEventListener('input',()=>zoomTo(Math.exp(zoomEl.value/1000)));
-  $('reset').onclick=()=>{st={...saved}; layout(); panelSoon();};
+  if($('reset')) $('reset').onclick=()=>{st={...saved}; layout(); panelSoon();};
   const body=()=>new URLSearchParams({focus_x:st.fx,focus_y:st.fy,zoom:st.fit==='fit'?1:st.z,fit:st.fit,background:st.bg});
   // panel view: what the e-ink will draw, dithered to its six inks
   let timer=0, seq=0;
@@ -253,7 +370,22 @@
   }
   function panelSoon(){ if(!panel.checked) return; pv.hidden=true; clearTimeout(timer); timer=setTimeout(showPanel,500); }
   panel.onchange=showPanel;
-  save.onclick=async()=>{
+  const send=$('send');
+  if(send) send.onclick=async()=>{ // a one-off: keep the crop, then show it
+    send.disabled=true; send.textContent='Sending…';
+    const r=await fetch('/items/{{.Item.ID}}/crop',{method:'POST',body:body()}).catch(()=>null);
+    const j=r?await r.json().catch(()=>({})):{};
+    if(!j.ok){ hint.textContent='Could not send: '+(j.error||(r?r.status:'no connection')); send.disabled=false; send.textContent='Send'; return; }
+    $('showto').value=$('sendto').value; $('showform').submit();
+  };
+  if($('discard')) $('discard').onclick=()=>$('discardform').submit();
+  // sending: saving colour reloads the page, so keep the crop and the chosen frame first
+  if(send) $('settingsform').addEventListener('submit',async e=>{
+    e.preventDefault();
+    await fetch('/items/{{.Item.ID}}/crop',{method:'POST',body:body()}).catch(()=>null);
+    $('settingsto').value=$('sendto').value; e.target.submit();
+  });
+  if(save) save.onclick=async()=>{
     save.disabled=true; save.textContent='Saving…';
     const r=await fetch('/items/{{.Item.ID}}/crop',{method:'POST',body:body()});
     const j=await r.json().catch(()=>({}));

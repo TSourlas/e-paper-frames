@@ -72,7 +72,11 @@ func (s *Server) AdminHandler() http.Handler {
 	auth.HandleFunc("GET /pictures", s.pagePictures)
 	auth.HandleFunc("POST /pictures/back", s.postBackToRotation)
 	auth.HandleFunc("POST /pictures/stop", s.postPictureStop)
-	auth.HandleFunc("POST /pictures/{id}/move", s.postPictureMove)
+	auth.HandleFunc("POST /pictures/order", s.postPictureOrder)
+	auth.HandleFunc("POST /pictures/{id}/next", s.postPictureNext)
+	auth.HandleFunc("POST /send/photo", s.postSendPhoto)
+	auth.HandleFunc("POST /send/text", s.postSendText)
+	auth.HandleFunc("POST /send/text/preview", s.postSendTextPreview)
 	auth.HandleFunc("POST /pictures/{id}/remove", s.postPictureRemove)
 	auth.HandleFunc("POST /pictures/{id}/show", s.postPictureShow)
 	auth.HandleFunc("GET /more", s.pageMore)
@@ -319,6 +323,12 @@ func (s *Server) pageItem(w http.ResponseWriter, r *http.Request) {
 		ip.defaults()
 		p["Img"] = ip
 		p["Page"] = "Pictures"
+		if r.URL.Query().Get("send") != "" { // a one-off: crop, then send instead of save
+			p["Send"] = true
+			p["SendTo"] = r.URL.Query().Get("to")
+			p["Targets"] = s.targets()
+			p["Until"] = changeLabel(s.now(), s.db.RotationMinute("main"))
+		}
 		s.render(w, r, "crop", p)
 		return
 	case "text":
@@ -609,19 +619,29 @@ func (s *Server) postItemUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		params, _ = json.Marshal(p)
 	}
-	if err := s.db.UpdateItem(it.ID, name, params); err != nil {
-		back(w, r, to, "", err)
-		return
-	}
-	if it.Kind == "html" {
+	err = s.db.UpdateItem(it.ID, name, params)
+	if err == nil && it.Kind == "html" {
 		it.Params = params
 		s.r.Ensure(it, s.now())
 	}
-	back(w, r, to, "Saved.", nil)
+	if r.FormValue("send") != "" { // a one-off being sent: back to the editor in send mode
+		q := url.Values{"send": {"1"}, "to": {r.FormValue("to")}, "ok": {"Saved. Send it when it looks right."}}
+		if err != nil {
+			q.Del("ok")
+			q.Set("err", err.Error())
+		}
+		http.Redirect(w, r, to+"?"+q.Encode(), http.StatusSeeOther)
+		return
+	}
+	back(w, r, to, "Saved.", err)
 }
 
 func (s *Server) postItemDelete(w http.ResponseWriter, r *http.Request) {
 	err := s.db.DeleteItem(idParam(r))
+	if r.FormValue("back") == "/pictures" { // a one-off photo given up before sending
+		back(w, r, "/pictures", "Discarded.", err)
+		return
+	}
 	back(w, r, "/library", "Deleted.", err)
 }
 

@@ -25,7 +25,7 @@ func TestAdminPagesRender(t *testing.T) {
 	for path, want := range map[string][]string{
 		"/":                        {"Γονείς", "59%", "class=\"ico\"", "last awake ", "display not connected"},
 		"/frames":                  {"Γονείς", "parents@example.com", "Battery 3.80 V", "▂▄▆", "good", "days left", "<svg class=\"graph\"", "display not connected"},
-		"/pictures":                {"Add pictures", "One picture a day"},
+		"/pictures":                {"Add pictures", "Send now", "changing at"},
 		"/more":                    {"Library", "Notifications", "Firmware"},
 		"/frames/parents/settings": {"Owner email", "09:00–21:00 every 60 min · 21:00–09:00 every 180 min"},
 		"/notifications":           {"Email is off", "subject", "logged only"},
